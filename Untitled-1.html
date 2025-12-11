@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sistema de Controle de Defeitos — Local (VS Code)</title>
+
+  <!-- Tailwind CDN (Play CDN - para uso local rápido) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Bibliotecas para export / gráficos -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root{
+      --bg: #0D1B2A; /* azul escuro */
+      --accent: #4DB8FF; /* azul claro */
+      --card: #0f2635;
+    }
+    body{ background: var(--bg); color: #fff; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    .topbar{ background: linear-gradient(90deg, rgba(77,184,255,0.06), rgba(255,255,255,0.02)); backdrop-filter: blur(6px); }
+    .btn-accent{ background: var(--accent); color: #062032; }
+    .card{ background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.03); }
+    /* small scrollbar styling for tables */
+    ::-webkit-scrollbar { height: 8px; width: 8px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 8px; }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- Top navigation / abas -->
+  <header class="topbar fixed top-0 left-0 right-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-4">
+        <h1 class="text-xl font-semibold">Controle de Defeitos</h1>
+        <nav class="flex items-center gap-1">
+          <button class="tab-btn px-3 py-2 rounded-md text-sm" data-tab="registro">Registro</button>
+          <button class="tab-btn px-3 py-2 rounded-md text-sm" data-tab="consultar">Consultar</button>
+          <button class="tab-btn px-3 py-2 rounded-md text-sm" data-tab="config">Configurações</button>
+          <button class="tab-btn px-3 py-2 rounded-md text-sm" data-tab="relatorios">Relatórios</button>
+        </nav>
+      </div>
+      <div class="flex items-center gap-3">
+        <div class="text-sm">Modelo: <strong id="top-modelo">—</strong></div>
+        <div class="text-sm">Data: <strong id="top-data">—</strong></div>
+        <button id="troca-modelo" class="px-2 py-1 rounded btn-accent text-sm">Alterar</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="pt-24 max-w-7xl mx-auto px-4 pb-12">
+
+    <!-- ABA Registro -->
+    <section id="registro" class="tab-content">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="card p-6 rounded-lg">
+          <h2 class="text-lg font-semibold mb-4">Registrar Defeito</h2>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-sm text-gray-300">Modelo (fixo)</label>
+              <select id="input-modelo" class="w-full mt-1 p-2 rounded bg-transparent border border-white/10"></select>
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-300">Data (fixo)</label>
+              <input id="input-data" type="date" class="w-full mt-1 p-2 rounded bg-transparent border border-white/10" />
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-300">Linha / Posto</label>
+              <select id="input-linha" class="w-full mt-1 p-2 rounded bg-transparent border border-white/10"></select>
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-300">Cliente (opcional)</label>
+              <select id="input-cliente" class="w-full mt-1 p-2 rounded bg-transparent border border-white/10"></select>
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-300">Posição</label>
+              <input id="input-posicao" type="text" class="w-full mt-1 p-2 rounded bg-transparent border border-white/10" />
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-300">COD</label>
+              <input id="input-cod" type="text" class="w-full mt-1 p-2 rounded bg-transparent border border-white/10" />
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-300">QTD</label>
+              <input id="input-qtd" type="number" min="1" class="w-full mt-1 p-2 rounded bg-transparent border border-white/10" value="1" />
+            </div>
+
+            <div class="flex gap-2 mt-4">
+              <button id="btn-registrar" class="px-4 py-2 rounded btn-accent font-semibold">REGISTRAR</button>
+              <button id="btn-limpar" class="px-4 py-2 rounded border border-white/10">Limpar</button>
+            </div>
+
+            <p class="text-xs text-gray-300 mt-2">Após registrar, apenas Posição, COD e QTD são limpos — Modelo e Data permanecem.</p>
+          </div>
+        </div>
+
+        <div class="card p-6 rounded-lg md:col-span-2">
+          <h3 class="text-lg font-semibold mb-3">Últimos registros</h3>
+          <div id="ultimos" class="max-h-96 overflow-auto"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA Consultar -->
+    <section id="consultar" class="tab-content hidden">
+      <div class="card p-4 rounded-lg mb-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div class="flex gap-2 items-center">
+            <input id="search-quick" placeholder="Pesquisa rápida (posição, cod, cliente...)" class="p-2 rounded bg-transparent border border-white/10 w-80" />
+            <select id="filter-modelo" class="p-2 rounded bg-transparent border border-white/10"></select>
+            <select id="filter-linha" class="p-2 rounded bg-transparent border border-white/10"></select>
+            <select id="filter-status" class="p-2 rounded bg-transparent border border-white/10">
+              <option value="">Todos</option>
+              <option value="ABERTO">ABERTO</option>
+              <option value="FECHADO">FECHADO</option>
+            </select>
+          </div>
+
+          <div class="flex gap-2">
+            <button id="export-excel" class="px-3 py-2 rounded btn-accent text-sm">Exportar Excel</button>
+            <button id="export-json" class="px-3 py-2 rounded border border-white/10 text-sm">Export JSON</button>
+            <button id="export-html" class="px-3 py-2 rounded border border-white/10 text-sm">Export HTML</button>
+            <button id="export-pdf" class="px-3 py-2 rounded border border-white/10 text-sm">Export PDF</button>
+            <button id="export-txt" class="px-3 py-2 rounded border border-white/10 text-sm">Export TXT</button>
+            <button id="export-xml" class="px-3 py-2 rounded border border-white/10 text-sm">Export XML</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-4 rounded-lg overflow-auto">
+        <table class="w-full text-sm table-auto" id="table-defeitos">
+          <thead>
+            <tr class="text-left text-gray-300 border-b border-white/5">
+              <th class="p-2">STATUS</th>
+              <th class="p-2">MODELO</th>
+              <th class="p-2">LINHA/POSTO</th>
+              <th class="p-2">CLIENTE</th>
+              <th class="p-2">POSIÇÃO</th>
+              <th class="p-2">COD</th>
+              <th class="p-2">QTD</th>
+              <th class="p-2">REGISTRO</th>
+              <th class="p-2">AÇÕES</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-defeitos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA Configurações -->
+    <section id="config" class="tab-content hidden">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="card p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Clientes</h4>
+          <div class="flex gap-2">
+            <input id="new-cliente" class="w-full p-2 rounded bg-transparent border border-white/10" placeholder="Adicionar cliente" />
+            <button id="add-cliente" class="px-3 py-2 rounded btn-accent">Adicionar</button>
+          </div>
+          <ul id="list-clientes" class="mt-3 text-sm"></ul>
+        </div>
+
+        <div class="card p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Linhas / Postos</h4>
+          <div class="flex gap-2">
+            <input id="new-linha" class="w-full p-2 rounded bg-transparent border border-white/10" placeholder="Adicionar linha/posto" />
+            <button id="add-linha" class="px-3 py-2 rounded btn-accent">Adicionar</button>
+          </div>
+          <ul id="list-linhas" class="mt-3 text-sm"></ul>
+        </div>
+
+        <div class="card p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Modelos</h4>
+          <div class="flex gap-2">
+            <input id="new-modelo" class="w-full p-2 rounded bg-transparent border border-white/10" placeholder="Adicionar modelo" />
+            <button id="add-modelo" class="px-3 py-2 rounded btn-accent">Adicionar</button>
+          </div>
+          <ul id="list-modelos" class="mt-3 text-sm"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA Relatórios -->
+    <section id="relatorios" class="tab-content hidden">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="card p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Relatório por Modelo</h4>
+          <canvas id="chart-modelo" height="200"></canvas>
+        </div>
+
+        <div class="card p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Relatório por COD Defeito</h4>
+          <canvas id="chart-cod" height="200"></canvas>
+        </div>
+
+        <div class="card p-4 rounded-lg md:col-span-2">
+          <h4 class="font-semibold mb-2">Relatório por Posto / Linha</h4>
+          <canvas id="chart-linha" height="120"></canvas>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /* ===== STORAGE KEYS ===== */
+    const KEY_DB = 'db_defeitos_v1';
+    const KEY_CLIENTES = 'db_clientes_v1';
+    const KEY_LINHAS = 'db_linhas_v1';
+    const KEY_MODELOS = 'db_modelos_v1';
+
+    /* ===== APP STATE ===== */
+    let DB = JSON.parse(localStorage.getItem(KEY_DB) || '[]');
+    let CLIENTES = JSON.parse(localStorage.getItem(KEY_CLIENTES) || '[]');
+    let LINHAS = JSON.parse(localStorage.getItem(KEY_LINHAS) || '[]');
+    let MODELOS = JSON.parse(localStorage.getItem(KEY_MODELOS) || '[]');
+
+    /* ===== UI Refs ===== */
+    const tabs = document.querySelectorAll('.tab-btn');
+    const tabContents = document.querySelectorAll('.tab-content');
+
+    // registro
+    const inputModelo = document.getElementById('input-modelo');
+    const inputData = document.getElementById('input-data');
+    const inputLinha = document.getElementById('input-linha');
+    const inputCliente = document.getElementById('input-cliente');
+    const inputPosicao = document.getElementById('input-posicao');
+    const inputCod = document.getElementById('input-cod');
+    const inputQtd = document.getElementById('input-qtd');
+    const btnRegistrar = document.getElementById('btn-registrar');
+    const btnLimpar = document.getElementById('btn-limpar');
+
+    const topModelo = document.getElementById('top-modelo');
+    const topData = document.getElementById('top-data');
+    const trocaModeloBtn = document.getElementById('troca-modelo');
+
+    const ultimos = document.getElementById('ultimos');
+
+    // consultar
+    const tbodyDefeitos = document.getElementById('tbody-defeitos');
+    const filterModelo = document.getElementById('filter-modelo');
+    const filterLinha = document.getElementById('filter-linha');
+    const filterStatus = document.getElementById('filter-status');
+    const searchQuick = document.getElementById('search-quick');
+
+    // config
+    const newCliente = document.getElementById('new-cliente');
+    const addCliente = document.getElementById('add-cliente');
+    const listClientes = document.getElementById('list-clientes');
+
+    const newLinha = document.getElementById('new-linha');
+    const addLinha = document.getElementById('add-linha');
+    const listLinhas = document.getElementById('list-linhas');
+
+    const newModelo = document.getElementById('new-modelo');
+    const addModelo = document.getElementById('add-modelo');
+    const listModelos = document.getElementById('list-modelos');
+
+    // exports
+    const exportExcel = document.getElementById('export-excel');
+    const exportJson = document.getElementById('export-json');
+    const exportHtml = document.getElementById('export-html');
+    const exportPdf = document.getElementById('export-pdf');
+    const exportTxt = document.getElementById('export-txt');
+    const exportXml = document.getElementById('export-xml');
+
+    // charts
+    let chartModelo, chartCod, chartLinha;
+
+    /* ===== TAB NAV ===== */
+    tabs.forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const t = btn.dataset.tab;
+        showTab(t);
+      });
+    });
+
+    function showTab(name){
+      tabContents.forEach(s=> s.classList.add('hidden'));
+      document.getElementById(name).classList.remove('hidden');
+      // highlight active
+      tabs.forEach(b=> b.classList.remove('btn-accent'));
+      document.querySelector(`[data-tab="${name}"]`).classList.add('btn-accent');
+      if(name === 'consultar') renderTable();
+      if(name === 'relatorios') buildCharts();
+    }
+
+    // default tab
+    showTab('registro');
+
+    /* ===== INIT UI ===== */
+    function persistAll(){
+      localStorage.setItem(KEY_DB, JSON.stringify(DB));
+      localStorage.setItem(KEY_CLIENTES, JSON.stringify(CLIENTES));
+      localStorage.setItem(KEY_LINHAS, JSON.stringify(LINHAS));
+      localStorage.setItem(KEY_MODELOS, JSON.stringify(MODELOS));
+    }
+
+    function loadDefaults(){
+      // sample defaults if empty
+      if(MODELOS.length===0){ MODELOS = ['Modelo A','Modelo B','Modelo C']; }
+      if(LINHAS.length===0){ LINHAS = ['Linha 1','Linha 2','Posto A']; }
+      if(CLIENTES.length===0){ CLIENTES = ['Cliente X','Cliente Y']; }
+      persistAll();
+    }
+
+    function populateCombos(){
+      // modelos
+      [inputModelo, filterModelo].forEach(sel=>{
+        sel.innerHTML = '';
+        const empty = document.createElement('option'); empty.value=''; empty.textContent='(selecione)'; sel.appendChild(empty);
+        MODELOS.forEach(m=>{ const o=document.createElement('option'); o.value=m; o.textContent=m; sel.appendChild(o); });
+      });
+
+      // linhas
+      [inputLinha, filterLinha].forEach(sel=>{
+        sel.innerHTML='';
+        const empty = document.createElement('option'); empty.value=''; empty.textContent='(selecione)'; sel.appendChild(empty);
+        LINHAS.forEach(l=>{ const o=document.createElement('option'); o.value=l; o.textContent=l; sel.appendChild(o); });
+      });
+
+      // clientes
+      [inputCliente].forEach(sel=>{
+        sel.innerHTML='';
+        const empty = document.createElement('option'); empty.value=''; empty.textContent='(opcional)'; sel.appendChild(empty);
+        CLIENTES.forEach(c=>{ const o=document.createElement('option'); o.value=c; o.textContent=c; sel.appendChild(o); });
+      });
+
+      // fill top model if chosen
+      topModelo.textContent = localStorage.getItem('app_top_modelo') || '—';
+      topData.textContent = localStorage.getItem('app_top_data') || '—';
+
+      // set inputs default
+      inputModelo.value = localStorage.getItem('app_top_modelo') || '';
+      inputData.value = localStorage.getItem('app_top_data') || new Date().toISOString().slice(0,10);
+
+      renderSettingsLists();
+    }
+
+    function renderSettingsLists(){
+      listClientes.innerHTML = CLIENTES.map((c,i)=>`<li class="flex justify-between items-center">${c}<button data-i="${i}" class="text-xs px-2 py-1 rounded border" onclick="removeCliente(${i})">Remover</button></li>`).join('');
+      listLinhas.innerHTML = LINHAS.map((c,i)=>`<li class="flex justify-between items-center">${c}<button data-i="${i}" class="text-xs px-2 py-1 rounded border" onclick="removeLinha(${i})">Remover</button></li>`).join('');
+      listModelos.innerHTML = MODELOS.map((c,i)=>`<li class="flex justify-between items-center">${c}<button data-i="${i}" class="text-xs px-2 py-1 rounded border" onclick="removeModelo(${i})">Remover</button></li>`).join('');
+    }
+
+    /* ===== SETTINGS ACTIONS ===== */
+    addCliente.addEventListener('click', ()=>{
+      const v = newCliente.value.trim(); if(!v) return alert('Digite o nome do cliente');
+      CLIENTES.push(v); newCliente.value=''; persistAll(); populateCombos();
+    });
+    addLinha.addEventListener('click', ()=>{
+      const v=newLinha.value.trim(); if(!v) return alert('Digite linha/posto');
+      LINHAS.push(v); newLinha.value=''; persistAll(); populateCombos();
+    });
+    addModelo.addEventListener('click', ()=>{
+      const v=newModelo.value.trim(); if(!v) return alert('Digite modelo');
+      MODELOS.push(v); newModelo.value=''; persistAll(); populateCombos();
+    });
+
+    window.removeCliente = function(i){ CLIENTES.splice(i,1); persistAll(); populateCombos(); }
+    window.removeLinha = function(i){ LINHAS.splice(i,1); persistAll(); populateCombos(); }
+    window.removeModelo = function(i){ MODELOS.splice(i,1); persistAll(); populateCombos(); }
+
+    /* ===== REGISTRO ===== */
+    btnRegistrar.addEventListener('click', ()=>{
+      const modelo = inputModelo.value || (localStorage.getItem('app_top_modelo') || '');
+      const data = inputData.value;
+      const linha = inputLinha.value;
+      const cliente = inputCliente.value || '';
+      const posicao = inputPosicao.value.trim();
+      const cod = inputCod.value.trim();
+      const qtd = inputQtd.value || '1';
+
+      if(!modelo) return alert('Selecione o MODELO (fixo).');
+      if(!data) return alert('Selecione a DATA.');
+      if(!posicao || !cod) return alert('Preencha POSIÇÃO e COD.');
+
+      const registro = new Date().toISOString();
+      const item = { status:'ABERTO', modelo, data, linha, cliente, posicao, cod, qtd, registro };
+      DB.unshift(item); // latest on top
+      persistAll();
+      renderUltimos();
+      // clear only position, cod, qtd
+      inputPosicao.value=''; inputCod.value=''; inputQtd.value='1';
+      // update consultar table automatically
+      renderTable();
+      buildCharts();
+    });
+
+    btnLimpar.addEventListener('click', ()=>{
+      inputPosicao.value=''; inputCod.value=''; inputQtd.value='1';
+    });
+
+    function renderUltimos(){
+      ultimos.innerHTML = DB.slice(0,10).map(d=>{
+        return `<div class="p-2 border-b border-white/5 flex justify-between items-center"><div><div class="text-sm">${d.posicao} — ${d.cod} (${d.qtd})</div><div class="text-xs text-gray-300">${d.modelo} • ${d.linha || '-'} • ${new Date(d.registro).toLocaleString()}</div></div><div class="text-xs text-gray-300">${d.status}</div></div>`
+      }).join('');
+    }
+
+    /* ===== CONSULTAR ===== */
+    function renderTable(){
+      // apply filters
+      const q = searchQuick.value.trim().toLowerCase();
+      const fm = filterModelo.value; const fl = filterLinha.value; const fs = filterStatus.value;
+      const rows = DB.filter(d=>{
+        if(fm && d.modelo !== fm) return false;
+        if(fl && d.linha !== fl) return false;
+        if(fs && d.status !== fs) return false;
+        if(q){
+          return [d.posicao,d.cod,d.cliente,d.modelo,d.linha,(d.registro||'')].join(' ').toLowerCase().includes(q);
+        }
+        return true;
+      });
+
+      tbodyDefeitos.innerHTML = rows.map((r,idx)=>{
+        return `<tr class="border-b border-white/5"><td class="p-2">${r.status}</td><td class="p-2">${r.modelo}</td><td class="p-2">${r.linha||''}</td><td class="p-2">${r.cliente||''}</td><td class="p-2">${r.posicao}</td><td class="p-2">${r.cod}</td><td class="p-2">${r.qtd}</td><td class="p-2">${new Date(r.registro).toLocaleString()}</td><td class="p-2"><button data-idx="${idx}" class="px-2 py-1 rounded text-xs border" onclick="toggleStatus(${idx})">Toggle</button> <button data-idx="${idx}" class="px-2 py-1 rounded text-xs border" onclick="deleteRegistro(${idx})">Excluir</button></td></tr>`
+      }).join('');
+    }
+
+    window.deleteRegistro = function(i){
+      if(!confirm('Excluir este registro?')) return;
+      DB.splice(i,1); persistAll(); renderTable(); renderUltimos(); buildCharts();
+    }
+    window.toggleStatus = function(i){
+      DB[i].status = (DB[i].status === 'ABERTO') ? 'FECHADO' : 'ABERTO'; persistAll(); renderTable(); renderUltimos(); buildCharts();
+    }
+
+    // filters event
+    [filterModelo, filterLinha, filterStatus, searchQuick].forEach(el=> el.addEventListener('input', renderTable));
+
+    /* ===== EXPORTS ===== */
+    function dataToRows(list){
+      return list.map(r=>({STATUS:r.status, MODELO:r.modelo, LINHA:r.linha, CLIENTE:r.cliente, POSICAO:r.posicao, COD:r.cod, QTD:r.qtd, REGISTRO:r.registro}));
+    }
+
+    exportJson.addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(DB, null, 2)], {type:'application/json'});
+      saveAs(blob, 'defeitos.json');
+    });
+
+    exportTxt.addEventListener('click', ()=>{
+      const txt = DB.map(d=>`${d.status}|${d.modelo}|${d.linha}|${d.cliente}|${d.posicao}|${d.cod}|${d.qtd}|${d.registro}`).join('\n');
+      saveAs(new Blob([txt],{type:'text/plain'}),'defeitos.txt');
+    });
+
+    exportXml.addEventListener('click', ()=>{
+      const xml = `<defeitos>\n${DB.map(d=>`  <defeito><status>${d.status}</status><modelo>${d.modelo}</modelo><linha>${d.linha}</linha><cliente>${d.cliente}</cliente><posicao>${d.posicao}</posicao><cod>${d.cod}</cod><qtd>${d.qtd}</qtd><registro>${d.registro}</registro></defeito>`).join('\n')}\n</defeitos>`;
+      saveAs(new Blob([xml],{type:'application/xml'}),'defeitos.xml');
+    });
+
+    exportHtml.addEventListener('click', ()=>{
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Export</title></head><body><pre>${JSON.stringify(DB,null,2)}</pre></body></html>`;
+      saveAs(new Blob([html],{type:'text/html'}),'defeitos.html');
+    });
+
+    exportPdf.addEventListener('click', ()=>{
+      const el = document.createElement('div');
+      el.style.color='#000';
+      el.innerHTML = `<h1>Defeitos</h1><pre>${JSON.stringify(DB,null,2)}</pre>`;
+      html2pdf().from(el).save('defeitos.pdf');
+    });
+
+    exportExcel.addEventListener('click', ()=>{
+      const rows = dataToRows(DB);
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Defeitos');
+      const wbout = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+      saveAs(new Blob([wbout],{type:'application/octet-stream'}),'defeitos.xlsx');
+    });
+
+    /* ===== RELATÓRIOS (charts) ===== */
+    function buildCharts(){
+      const byModelo = {};
+      const byCod = {};
+      const byLinha = {};
+      DB.forEach(d=>{ byModelo[d.modelo] = (byModelo[d.modelo]||0) + Number(d.qtd); byCod[d.cod] = (byCod[d.cod]||0)+Number(d.qtd); byLinha[d.linha||'Sem posto'] = (byLinha[d.linha||'Sem posto']||0)+Number(d.qtd); });
+
+      const modeloLabels = Object.keys(byModelo); const modeloData = modeloLabels.map(k=>byModelo[k]);
+      const codLabels = Object.keys(byCod); const codData = codLabels.map(k=>byCod[k]);
+      const linhaLabels = Object.keys(byLinha); const linhaData = linhaLabels.map(k=>byLinha[k]);
+
+      // destroy existing charts
+      if(chartModelo) chartModelo.destroy();
+      if(chartCod) chartCod.destroy();
+      if(chartLinha) chartLinha.destroy();
+
+      const ctxM = document.getElementById('chart-modelo').getContext('2d');
+      chartModelo = new Chart(ctxM, { type:'bar', data:{ labels:modeloLabels, datasets:[{ label:'Quantidade', data:modeloData }] }, options:{ responsive:true } });
+
+      const ctxC = document.getElementById('chart-cod').getContext('2d');
+      chartCod = new Chart(ctxC, { type:'bar', data:{ labels:codLabels, datasets:[{ label:'Quantidade', data:codData }] }, options:{ responsive:true } });
+
+      const ctxL = document.getElementById('chart-linha').getContext('2d');
+      chartLinha = new Chart(ctxL, { type:'pie', data:{ labels:linhaLabels, datasets:[{ label:'Quantidade', data:linhaData }] }, options:{ responsive:true } });
+    }
+
+    /* ===== TOP MODEL / DATE manual change ===== */
+    trocaModeloBtn.addEventListener('click', ()=>{
+      const m = prompt('Defina o MODELO fixo (deixe em branco para limpar):', localStorage.getItem('app_top_modelo') || '');
+      if(m!==null){ localStorage.setItem('app_top_modelo', m); topModelo.textContent = m || '—'; inputModelo.value = m; }
+      const d = prompt('Defina a DATA fixa (formato YYYY-MM-DD ou deixe em branco para hoje):', localStorage.getItem('app_top_data') || '');
+      if(d!==null){ const val = d || new Date().toISOString().slice(0,10); localStorage.setItem('app_top_data', val); topData.textContent = val; inputData.value = val; }
+    });
+
+
+    /* ===== INIT APP ===== */
+    function init(){
+      loadDefaults();
+      populateCombos();
+      renderUltimos();
+      renderTable();
+      buildCharts();
+    }
+
+    init();
+
+    // Expose for debug
+    window.__APP = { DB, CLIENTES, LINHAS, MODELOS };
+  </script>
+
+</body>
+</html>
